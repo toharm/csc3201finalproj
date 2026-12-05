@@ -121,6 +121,90 @@ The included `.launch` files contain the arguments and project working directory
 Run identity setup first if the files do not exist. Use **Display Selected Console**
 in the Console view to switch between clients before typing.
 
+### Attacker Demo
+
+`Attacker` is a local proxy between Alice and the relay. The proxy reads no identity private keys or conversation keys.
+
+For an interactive demo in Eclipse, start a fresh set of processes in this order:
+
+1. **Chat Server**
+2. **Chat Attacker**
+3. **Chat Alice via Attacker** (instead of **Chat Alice**)
+4. **Chat Bob**
+
+In the attacker console, enter a command and press Enter. Then send a message from
+Alice's console. The selected attack applies to her next chat packet only.
+
+| Command | Action |
+| --- | --- |
+| `normal` | Forward packets unchanged. This is the initial/default behavior. |
+| `tamper` | Change a ciphertext byte while keeping the original signature. |
+| `replay` | Forward the same signed packet twice, with the same sequence number. |
+| `spoof` | Change the claimed sender to Bob while keeping Alice's original signature. |
+| `quit` | Close the proxy and end the conversation. |
+
+An empty message has no ciphertext bytes, so `tamper` changes its HMAC tag instead.
+The relay should reject the modified signature or duplicate sequence. In the
+case of rejection, both clients' connections are closed, which should be apparent
+within the respective consoles. 
+
+Terminal equivalent (Alice still needs to use port 5001):
+
+```bash
+java -cp target/classes chat.Attacker proxy
+java -cp target/classes chat.Client alice .local/alice bob .local/trust/issuer-public.der 127.0.0.1 5001
+```
+
+Run the two commands in separate terminals after starting the server, then start
+Bob normally. To arm an attack at startup, use `Attacker proxy replay`,
+`Attacker proxy tamper`, or `Attacker proxy spoof`.
+
+### Direct Connection Attempt
+
+For a direct impersonation attempt, run **Chat Server**, then **Chat Impersonation**.
+This opens a new connection to port 5000, presents Alice's public identity record,
+and signs the server challenge with an unrelated attacker key. It never reads
+Alice's private key. Check the server console for `Signature verification failed`.
+A connection closure alone is not proof of that specific rejection reason.
+
+```bash
+java -cp target/classes chat.Attacker probe
+```
+
+Use a fresh server for this test. After two legitimate clients pair, the relay
+closes its listening socket; a third connection is refused before authentication.
+A refusal does not demonstrate rejection of a forged signature or a replay.
+
+### Repeatable Scenarios
+
+Run **Chat Scenarios** in Eclipse, or:
+
+```bash
+java -cp target/classes chat.Attacker suite
+```
+
+This starts its own servers and real client processes on OS-assigned loopback
+ports. It can run separately from a manually started conversation. Existing demo
+identities must already be set up.
+
+| Scenario | Evidence checked |
+| --- | --- |
+| Normal Chat | Both clients display the other's text and relay verifies both messages. |
+| Wrong Peer Pairing | Alice expects mallory, Bob expects alice; server blocks pairing before chat. |
+| Invalid Signature | Proxy changes Alice's ciphertext; relay rejects it and Bob receives no message. |
+| Duplicate Sequence | Bob receives the original once; relay rejects the identical replay. |
+| Forged Sender | Proxy claims the packet came from Bob; relay rejects the signature. |
+| Forged Login | New connection presents Alice's public record with an attacker-signed proof; server rejects it. |
+
+Wrong Peer Pairing is a separate configuration test using legitimate clients;
+it does not pretend an outsider can alter a signed registration.
+
+Each run saves `results.csv` and all server/client logs in a new directory under
+`.local/attacker-results`. Outcomes come from actual logs and delivery counts.
+A timeout, unexpected rejection reason, or incorrect delivery count is a `FAIL`;
+the runner exits with an error if any case fails. Keep these files with your
+recorded evaluation results rather than assuming the expected outcomes occurred.
+
 ## Credits
 
 Socket programming reference: [GeeksforGeeks](https://www.geeksforgeeks.org/java/socket-programming-in-java/).
